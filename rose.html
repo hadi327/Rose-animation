@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Centered Glowing Blue Particle Rose Garden</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #010205;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: grab;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+    .hint {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(90, 200, 255, 0.45);
+      font-size: 11px;
+      letter-spacing: 2.2px;
+      text-transform: uppercase;
+      pointer-events: none;
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div class="hint">Click to Re-Bloom • Drag to Rotate</div>
+
+  <script>
+    const canvas = document.getElementById('scene');
+    const ctx = canvas.getContext('2d');
+
+    let width, height;
+    let bloom = 0;
+    let rotY = 0.25;
+    let rotX = 0.40;
+    let isDragging = false;
+    let dragMoved = false;
+    let lastX = 0, lastY = 0;
+
+    function resize() {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // 1. Multi-layered 3D particle rose head
+    function createRoseHead(petalCount, ptsPerPetal, scale, offsetX, offsetY, offsetZ, isBackground = false, seedOffset = 0) {
+      const pts = [];
+      const goldenAngle = 137.508 * (Math.PI / 180);
+
+      for (let p = 0; p < petalCount; p++) {
+        const ptT = p / (petalCount - 1);
+        const azimuth = p * goldenAngle + seedOffset;
+        const cosAz = Math.cos(azimuth);
+        const sinAz = Math.sin(azimuth);
+
+        const tiltAngle = 0.14 + Math.pow(ptT, 0.85) * 1.12;
+        const tiltSin = Math.sin(tiltAngle);
+        const tiltCos = Math.cos(tiltAngle);
+
+        const petalW = scale * (0.20 + Math.pow(ptT, 0.65) * 0.44);
+        const petalH = scale * (0.34 + Math.pow(ptT, 0.6) * 0.42);
+        const baseRadius = scale * (0.02 + Math.pow(ptT, 1.15) * 0.14);
+        const baseLift = offsetY - scale * 0.06 + Math.pow(ptT, 1.2) * (scale * 0.10);
+        const curlStrength = 0.12 + Math.pow(ptT, 1.3) * 0.48;
+
+        for (let i = 0; i < ptsPerPetal; i++) {
+          const isRimParticle = i < ptsPerPetal * 0.42;
+          let u, v;
+
+          if (isRimParticle) {
+            const rimPhase = (i / (ptsPerPetal * 0.42)) * 2 - 1;
+            u = rimPhase;
+            v = 0.52 + 0.48 * Math.cos(rimPhase * Math.PI * 0.5) + (Math.random() - 0.5) * 0.04;
+          } else {
+            u = (Math.random() * 2 - 1);
+            v = Math.pow(Math.random(), 0.72);
+          }
+
+          const widthProfile = Math.sin(Math.pow(Math.min(1, Math.max(0, v)), 0.65) * Math.PI);
+          const lx = u * petalW * widthProfile;
+          const centerNotch = Math.pow(v, 4) * Math.exp(-u * u * 7) * (scale * 0.04) * ptT;
+          const ly = -v * petalH + centerNotch;
+
+          const cupDepth = (1 - u * u) * Math.sin(v * Math.PI) * (scale * 0.11 * (1 - ptT * 0.3));
+          const lipCurl = Math.pow(v, 3.0) * (1 - 0.3 * u * u) * (scale * 0.16) * curlStrength;
+          const lz = cupDepth - lipCurl;
+
+          const ty = ly * tiltCos - lz * tiltSin;
+          const tz = lz * tiltCos + ly * tiltSin + baseRadius;
+
+          const wrapAngle = u * (0.58 - ptT * 0.25);
+          const wx = lx * Math.cos(wrapAngle) - tz * Math.sin(wrapAngle);
+          const wz = tz * Math.cos(wrapAngle) + lx * Math.sin(wrapAngle);
+
+          const px = wx * cosAz + wz * sinAz + offsetX;
+          const pz = wz * cosAz - wx * sinAz + offsetZ;
+          const py = ty + baseLift;
+
+          const hue = isRimParticle
+            ? 192 + Math.random() * 12
+            : 214 + (1 - v) * 14 + Math.random() * 10;
+
+          const light = isBackground
+            ? (isRimParticle ? 42 + Math.random() * 14 : 24 + Math.random() * 10)
+            : (isRimParticle ? 62 + Math.random() * 22 : 26 + v * 28 + ptT * 10);
+
+          pts.push({
+            x: px,
+            y: py,
+            z: pz,
+            t: ptT * 0.75 + v * 0.25,
+            size: isBackground
+              ? (isRimParticle ? 0.95 + Math.random() * 0.45 : 0.68 + Math.random() * 0.35)
+              : (isRimParticle ? 1.15 + Math.random() * 0.9 : 0.75 + Math.random() * 0.7),
+            color: `hsl(${hue}, 100%, ${light}%)`,
+            alpha: isBackground
+              ? (isRimParticle ? 0.62 : 0.38)
+              : (isRimParticle ? 0.92 : 0.56),
+            twinkle: Math.random() * Math.PI * 2
+          });
+        }
+      }
+      return pts;
+    }
+
+    // 2. Glowing Particle Stem, Calyx (Sepals), Thorns & Leaves — anchored cleanly at (offsetX, offsetY, offsetZ)
+    function createStemParticles(scale, offsetX, offsetY, offsetZ, isBackground = false, leanX = 0.07, leanZ = 0.04) {
+      const pts = [];
+      const stemHeight = scale * 1.55;
+      const startY = offsetY - scale * 0.06;
+
+      const rings = isBackground ? 38 : 72;
+      const ptsPerRing = isBackground ? 9 : 16;
+
+      for (let r = 0; r < rings; r++) {
+        const t = r / rings;
+        // Both X and Z use sin(t * ...) so at t = 0, curveX = 0 and curveZ = 0 (locked to flower base)
+        const curveX = Math.sin(t * 2.4) * (scale * leanX);
+        const curveZ = Math.sin(t * 1.8) * (scale * leanZ);
+        const sy = startY + t * stemHeight;
+        const receptacleBulge = Math.exp(-t * 18) * (scale * 0.025);
+        const radius = (scale * 0.034) * (1 - t * 0.22) + receptacleBulge;
+
+        const isRingHighlight = (r % 4 === 0);
+
+        for (let k = 0; k < ptsPerRing; k++) {
+          const ang = (k / ptsPerRing) * Math.PI * 2 + r * 0.15;
+          const jitter = (Math.random() - 0.5) * 1.1;
+          pts.push({
+            x: offsetX + curveX + Math.cos(ang) * (radius + jitter),
+            y: sy + (Math.random() - 0.5) * 1.4,
+            z: offsetZ + curveZ + Math.sin(ang) * (radius + jitter),
+            t: t * 0.85,
+            size: isRingHighlight ? (isBackground ? 0.9 : 1.25) : (isBackground ? 0.65 : 0.85),
+            color: isRingHighlight ? 'hsl(196, 100%, 66%)' : `hsl(${208 + Math.random() * 14}, 95%, ${isBackground ? 30 : 42}%)`,
+            alpha: isBackground ? (isRingHighlight ? 0.62 : 0.38) : (isRingHighlight ? 0.88 : 0.55),
+            twinkle: Math.random() * Math.PI * 2
+          });
+        }
+      }
+
+      if (isBackground) return pts;
+
+      // Sepals cradling the base of the petals right at (offsetX, startY + 6, offsetZ)
+      for (let s = 0; s < 5; s++) {
+        const az = (s / 5) * Math.PI * 2 + 0.4;
+        for (let i = 0; i < 42; i++) {
+          const st = i / 42;
+          const spread = (1 - st) * 0.22;
+          const side = (i % 2 === 0 ? 1 : -1) * spread;
+          const dist = scale * (0.04 + st * 0.40);
+          const droop = Math.pow(st, 1.7) * scale * 0.24;
+
+          pts.push({
+            x: offsetX + Math.cos(az + side) * dist,
+            y: startY + 6 + droop,
+            z: offsetZ + Math.sin(az + side) * dist,
+            t: st * 0.5,
+            size: 1.05,
+            color: `hsl(${198 + st * 12}, 100%, ${48 + st * 18}%)`,
+            alpha: 0.78,
+            twinkle: Math.random() * Math.PI * 2
+          });
+        }
+      }
+
+      // Thorns anchored directly onto the curved stem centerline
+      const thornPositions = [0.26, 0.50, 0.74];
+      thornPositions.forEach((tp, idx) => {
+        const dir = idx % 2 === 0 ? 1 : -1;
+        const baseX = offsetX + Math.sin(tp * 2.4) * (scale * leanX);
+        const baseY = startY + tp * stemHeight;
+        const baseZ = offsetZ + Math.sin(tp * 1.8) * (scale * leanZ);
+
+        for (let j = 0; j < 22; j++) {
+          const jt = j / 22;
+          const widthSpread = (1 - jt) * 5;
+          pts.push({
+            x: baseX + dir * (4 + jt * 16),
+            y: baseY + jt * 7 + (Math.random() - 0.5) * widthSpread,
+            z: baseZ + (Math.random() - 0.5) * widthSpread,
+            t: tp * 0.85,
+            size: 1.0,
+            color: 'hsl(195, 100%, 64%)',
+            alpha: 0.8,
+            twinkle: Math.random() * Math.PI * 2
+          });
+        }
+      });
+
+      // Two particle rose leaves anchored directly onto the curved stem centerline
+      const leafConfigs = [
+        { stemT: 0.40, side: 1 },
+        { stemT: 0.64, side: -1 }
+      ];
+      leafConfigs.forEach(lc => {
+        const ox = offsetX + Math.sin(lc.stemT * 2.4) * (scale * leanX);
+        const oy = startY + lc.stemT * stemHeight;
+        const oz = offsetZ + Math.sin(lc.stemT * 1.8) * (scale * leanZ);
+
+        for (let p = 0; p < 190; p++) {
+          const u = Math.random();
+          const v = (Math.random() * 2 - 1);
+          const leafWidth = Math.sin(Math.pow(u, 0.7) * Math.PI) * (scale * 0.24);
+          const lx = ox + lc.side * (u * scale * 0.62);
+          const ly = oy - Math.sin(u * Math.PI) * (scale * 0.12) + Math.abs(v) * 6;
+          const lz = oz + v * leafWidth + lc.side * u * 18;
+
+          const isVein = Math.abs(v) < 0.12 || Math.abs(Math.abs(v) - 0.92) < 0.08;
+          pts.push({
+            x: lx,
+            y: ly,
+            z: lz,
+            t: lc.stemT * 0.85 + u * 0.15,
+            size: isVein ? 1.15 : 0.85,
+            color: isVein ? 'hsl(194, 100%, 68%)' : 'hsl(210, 95%, 44%)',
+            alpha: isVein ? 0.88 : 0.56,
+            twinkle: Math.random() * Math.PI * 2
+          });
+        }
+      });
+
+      return pts;
+    }
+
+    // Helper to build a complete flower + attached stem from one anchor point
+    function createFlowerWithStem(petals, ptsPerPetal, scale, x, y, z, isBackground, seedOffset, leanX, leanZ) {
+      return [
+        ...createRoseHead(petals, ptsPerPetal, scale, x, y, z, isBackground, seedOffset),
+        ...createStemParticles(scale, x, y, z, isBackground, leanX, leanZ)
+      ];
+    }
+
+    // 3. Organic branching energy tendrils
+    function createTendrils(baseY) {
+      const branches = [];
+      const rootCount = 20;
+
+      for (let b = 0; b < rootCount; b++) {
+        const startAngle = (b / rootCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+        const nodes = [];
+        let cx = Math.cos(startAngle) * 10;
+        let cy = baseY + Math.random() * 30;
+        let cz = Math.sin(startAngle) * 10;
+        let dirAngle = startAngle;
+
+        const steps = 40 + Math.floor(Math.random() * 24);
+        for (let s = 0; s < steps; s++) {
+          const progress = s / steps;
+          dirAngle += (Math.random() - 0.5) * 0.38;
+          const outwardSpeed = 4.2 + progress * 6.0;
+
+          cx += Math.cos(dirAngle) * outwardSpeed;
+          cz += Math.sin(dirAngle) * outwardSpeed;
+          cy += (1.0 - progress * 3.5) + (Math.random() - 0.5) * 3.0;
+
+          nodes.push({
+            x: cx,
+            y: cy,
+            z: cz,
+            progress,
+            alpha: (1 - progress) * 0.72,
+            size: (1 - progress * 0.7) * 1.4
+          });
+
+          if (s > 10 && s % 12 === 0 && Math.random() > 0.35) {
+            const subNodes = [];
+            let sx = cx, sy = cy, sz = cz;
+            let sAngle = dirAngle + (Math.random() > 0.5 ? 0.55 : -0.55);
+            for (let k = 0; k < 16; k++) {
+              const sp = k / 16;
+              sAngle += (Math.random() - 0.5) * 0.35;
+              sx += Math.cos(sAngle) * 4.6;
+              sz += Math.sin(sAngle) * 4.6;
+              sy += (0.5 - sp * 2.5);
+              subNodes.push({
+                x: sx,
+                y: sy,
+                z: sz,
+                progress: progress + sp * (1 - progress),
+                alpha: (1 - sp) * 0.45,
+                size: (1 - sp) * 1.0
+              });
+            }
+            branches.push(subNodes);
+          }
+        }
+        branches.push(nodes);
+      }
+      return branches;
+    }
+
+    // 4. Vertical light streaks & floating bokeh embers
+    const ambientMotes = Array.from({ length: 85 }, () => ({
+      x: (Math.random() - 0.5) * 1400,
+      y: (Math.random() - 0.5) * 950,
+      speedY: -0.25 - Math.random() * 0.65,
+      size: 0.8 + Math.random() * 2.2,
+      streak: Math.random() > 0.82 ? 18 + Math.random() * 35 : 0,
+      phase: Math.random() * Math.PI * 2
+    }));
+
+    const HEAD_OFFSET_Y = -80;
+    const mainRose = createFlowerWithStem(44, 145, 175, 0, HEAD_OFFSET_Y, 0, false, 0, 0.07, 0.04);
+
+    // 7 nearby companion roses clustered around the main bloom at varied depths & angles
+    const nearbyRoses = [
+      ...createFlowerWithStem(26, 52, 78, -225, -52, 145, true, 0.7, 0.11, -0.05),
+      ...createFlowerWithStem(28, 56, 92, 220, -28, 130, true, 1.9, -0.10, 0.06),
+      ...createFlowerWithStem(22, 44, 62, 155, -118, 225, true, 3.1, 0.08, 0.04),
+      ...createFlowerWithStem(24, 48, 72, -165, -108, -140, true, 4.2, -0.09, -0.06),
+      ...createFlowerWithStem(20, 42, 58, 195, -95, -155, true, 5.1, 0.09, -0.05),
+      ...createFlowerWithStem(24, 46, 68, -285, -18, -35, true, 2.5, 0.12, 0.05),
+      ...createFlowerWithStem(22, 44, 64, 285, -65, -25, true, 3.8, -0.11, -0.04)
+    ];
+
+    const tendrils = createTendrils(HEAD_OFFSET_Y + 125);
+
+    function project3D(x, y, z, rx, ry, scaleFactor) {
+      const cosY = Math.cos(ry), sinY = Math.sin(ry);
+      const x1 = x * cosY - z * sinY;
+      const z1 = z * cosY + x * sinY;
+
+      const cosX = Math.cos(rx), sinX = Math.sin(rx);
+      const y2 = y * cosX - z1 * sinX;
+      const z2 = z1 * cosX + y * sinX;
+
+      const fov = 640;
+      const perspective = (fov / (fov + z2 + 270)) * scaleFactor;
+      return {
+        x: x1 * perspective,
+        y: y2 * perspective,
+        z: z2,
+        scale: perspective
+      };
+    }
+
+    function render(now) {
+      ctx.fillStyle = 'rgba(1, 2, 5, 0.38)';
+      ctx.fillRect(0, 0, width, height);
+
+      if (bloom < 1) {
+        bloom = Math.min(1, bloom + 0.006);
+      }
+      if (!isDragging) {
+        rotY += 0.0035;
+      }
+
+      const scaleFactor = Math.max(0.95, Math.min(width, height) / 560);
+      const easeBloom = 1 - Math.pow(1 - bloom, 3);
+
+      ctx.save();
+      ctx.translate(width / 2, height / 2);
+
+      // Centered sapphire core glow
+      const coreGlow = ctx.createRadialGradient(0, 0, 8, 0, 0, 290 * scaleFactor);
+      coreGlow.addColorStop(0, 'rgba(0, 175, 255, 0.30)');
+      coreGlow.addColorStop(0.45, 'rgba(10, 75, 220, 0.13)');
+      coreGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = coreGlow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 290 * scaleFactor, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalCompositeOperation = 'lighter';
+
+      // Floating bokeh & vertical light streaks
+      ambientMotes.forEach(m => {
+        m.y += m.speedY;
+        m.phase += 0.03;
+        if (m.y < -height * 0.55) {
+          m.y = height * 0.55;
+          m.x = (Math.random() - 0.5) * width;
+        }
+        const pulse = 0.4 + 0.6 * Math.sin(m.phase);
+        if (m.streak > 0) {
+          const grad = ctx.createLinearGradient(m.x, m.y - m.streak, m.x, m.y + m.streak);
+          grad.addColorStop(0, 'rgba(0, 140, 255, 0)');
+          grad.addColorStop(0.5, `rgba(70, 210, 255, ${0.28 * pulse})`);
+          grad.addColorStop(1, 'rgba(0, 140, 255, 0)');
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = m.size * 0.9;
+          ctx.beginPath();
+          ctx.moveTo(m.x, m.y - m.streak);
+          ctx.lineTo(m.x, m.y + m.streak);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = `rgba(80, 215, 255, ${0.45 * pulse})`;
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+
+      // Branching tendrils
+      tendrils.forEach(branch => {
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < branch.length; i++) {
+          const n = branch[i];
+          if (n.progress > easeBloom) break;
+          const p = project3D(n.x * easeBloom, n.y, n.z * easeBloom, rotX, rotY, scaleFactor);
+          if (p.scale <= 0) continue;
+
+          if (!started) {
+            ctx.moveTo(p.x, p.y);
+            started = true;
+          } else {
+            ctx.lineTo(p.x, p.y);
+          }
+
+          if (i % 2 === 0) {
+            ctx.fillStyle = `rgba(35, 175, 255, ${n.alpha * 0.85})`;
+            ctx.fillRect(p.x, p.y, n.size * p.scale, n.size * p.scale);
+          }
+        }
+        ctx.strokeStyle = 'rgba(18, 125, 255, 0.24)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      });
+
+      // Nearby companion roses with attached stems
+      const tTime = now * 0.002;
+      for (let i = 0; i < nearbyRoses.length; i++) {
+        const pt = nearbyRoses[i];
+        const localBloom = Math.min(1, Math.max(0, (easeBloom - pt.t * 0.2) * 1.25));
+        if (localBloom <= 0.01) continue;
+
+        const p = project3D(pt.x, pt.y, pt.z, rotX, rotY, scaleFactor);
+        if (p.scale <= 0) continue;
+
+        const shimmer = 0.78 + 0.22 * Math.sin(tTime + pt.twinkle);
+        ctx.globalAlpha = pt.alpha * easeBloom * shimmer;
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, pt.size * p.scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Main centerpiece multi-petal rose + stem + thorns + leaves
+      for (let i = 0; i < mainRose.length; i++) {
+        const pt = mainRose[i];
+        const localBloom = Math.min(1, Math.max(0, (easeBloom - pt.t * 0.25) * 1.35));
+        if (localBloom <= 0.01) continue;
+
+        const p = project3D(
+          pt.x * localBloom,
+          pt.y,
+          pt.z * localBloom,
+          rotX,
+          rotY,
+          scaleFactor
+        );
+        if (p.scale <= 0) continue;
+
+        const shimmer = 0.78 + 0.22 * Math.sin(tTime + pt.twinkle);
+        ctx.globalAlpha = pt.alpha * localBloom * shimmer;
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, pt.size * p.scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+      requestAnimationFrame(render);
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      dragMoved = false;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      if (Math.hypot(dx, dy) > 4) dragMoved = true;
+
+      rotY += dx * 0.007;
+      rotX = Math.max(-0.25, Math.min(1.1, rotX + dy * 0.005));
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+
+    window.addEventListener('pointerup', () => {
+      isDragging = false;
+      if (!dragMoved) bloom = 0;
+    });
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
